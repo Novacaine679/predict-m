@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-ssr
+*.local
+pm.json
+pm2.json
+logs
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea

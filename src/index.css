@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #14121c;
+  --color-panel: #1e1b29;
+  --color-panel2: #262233;
+  --color-line: #2e2a3d;
+  --color-ink: #f2f0f8;
+  --color-sub: #9a93ad;
+  --color-pur: #8b7cf0;
+  --color-pur2: #b3a6f5;
+  --color-up: #34d17b;
+  --color-down: #f2555a;
+  --color-gold: #e8c26a;
+}
+
+html, body, #root {
+  height: 100%;
+  background: #14121c;
+  color: #f2f0f8;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* iOS 按压动画 */
+.press {
+  transition: transform .18s cubic-bezier(.34,1.4,.64,1), opacity .18s ease, background-color .2s ease;
+}
+.press:active {
+  transform: scale(.96);
+  opacity: .82;
+}
+
+/* 页面切换 */
+.page-enter { animation: pageIn .28s cubic-bezier(.22,.9,.32,1) both; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(10px);} to { opacity: 1; transform: none;} }
+
+/* 底部弹层 */
+.sheet-mask { animation: fadeIn .25s ease both; }
+@keyframes fadeIn { from {opacity:0} to {opacity:1} }
+.sheet-body { animation: sheetUp .38s cubic-bezier(.22,1.1,.36,1) both; }
+@keyframes sheetUp { from { transform: translateY(100%);} to { transform: none;} }
+.sheet-leave { animation: sheetDown .28s ease-in both; }
+@keyframes sheetDown { from { transform: none;} to { transform: translateY(100%);} }
+
+/* 数字滚动 */
+.num-pop { animation: numPop .35s ease; display:inline-block; }
+@keyframes numPop { 0%{transform:scale(1)} 40%{transform:scale(1.18); color:#b3a6f5} 100%{transform:scale(1)} }
+
+/* 进度条平滑 */
+.bar-anim { transition: width .6s cubic-bezier(.22,.9,.32,1); }
+
+/* Tab 指示条滑动 */
+.tab-ind { transition: transform .3s cubic-bezier(.22,1.1,.36,1); }
+
+/* 打勾 */
+.check-pop { animation: checkPop .5s cubic-bezier(.34,1.5,.64,1) both; }
+@keyframes checkPop { 0%{transform:scale(0) rotate(-20deg)} 100%{transform:scale(1) rotate(0)} }
+
+/* 跑马灯 */
+.marquee { animation: marquee 22s linear infinite; }
+@keyframes marquee { from { transform: translateX(0);} to { transform: translateX(-50%);} }
+
+/* 骨架屏 */
+.skeleton { background: linear-gradient(90deg,#1e1b29 25%,#262233 50%,#1e1b29 75%); background-size:200% 100%; animation: sk 1.2s infinite; }
+@keyframes sk { from{background-position:200% 0} to{background-position:-200% 0} }
+
+::-webkit-scrollbar { display: none; }
