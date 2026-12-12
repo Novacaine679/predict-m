@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PREDICT·M 管理后台</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#14121c; color:#f2f0f8; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin-bottom:4px; }
+  .sub { color:#9a93ad; font-size:12px; margin-bottom:16px; }
+  .card { background:#1e1b29; border:1px solid #2e2a3d; border-radius:18px; padding:16px; margin-bottom:14px; }
+  button { background:#8b7cf0; color:#fff; border:none; border-radius:12px; padding:10px 18px; font-weight:700; cursor:pointer; font-size:14px; transition:transform .15s; }
+  button:active { transform:scale(.96); }
+  button.ghost { background:#262233; }
+  button.green { background:#34d17b; } button.red { background:#f2555a; }
+  input, select, textarea { width:100%; background:#262233; border:1px solid #2e2a3d; border-radius:12px; color:#f2f0f8; padding:10px 12px; font-size:14px; margin:6px 0; outline:none; }
+  label { font-size:12px; color:#9a93ad; display:block; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #2e2a3d; vertical-align:top; }
+  th { color:#9a93ad; font-weight:600; }
+  .tabs { display:flex; gap:8px; margin:14px 0; overflow-x:auto; }
+  .tab { padding:8px 16px; border-radius:14px; background:#1e1b29; border:1px solid #2e2a3d; color:#9a93ad; font-size:13px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .tab.on { background:#8b7cf0; color:#fff; border-color:#8b7cf0; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:8px; font-size:11px; font-weight:700; }
+  .tag.live { background:#34d17b22; color:#34d17b; } .tag.settled { background:#9a93ad22; color:#9a93ad; }
+  .tag.pending { background:#e8c26a22; color:#e8c26a; }
+  .yes { color:#34d17b; font-weight:700; } .no { color:#f2555a; font-weight:700; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .num { font-variant-numeric:tabular-nums; }
+  #toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#8b7cf0; padding:10px 20px; border-radius:14px; font-weight:700; display:none; z-index:99; }
+</style>
+</head>
+<body>
+<h1>PREDICT·M 管理后台</h1>
+<div class="sub">met-ai.io · 池子式预测市场 · 抽水 <span id="rakeTxt">3%</span></div>
+
+<div id="loginBox" class="card" style="text-align:center;padding:40px 16px;">
+  <p style="color:#9a93ad;margin-bottom:16px;">请用管理员钱包连接登录</p>
+  <button onclick="connect()">连接钱包登录</button>
+</div>
+
+<div id="app" style="display:none">
+  <div class="row" style="justify-content:space-between">
+    <div style="font-size:13px;color:#9a93ad">已登录: <span id="me" class="num"></span></div>
+    <button class="ghost" style="padding:6px 14px;font-size:12px" onclick="localStorage.removeItem('px_token');location.reload()">退出</button>
+  </div>
+  <div id="statCards" class="row" style="margin-top:12px"></div>
+  <div class="tabs">
+    <div class="tab on" data-t="markets" onclick="show('markets')">市场管理</div>
+    <div class="tab" data-t="deposits" onclick="show('deposits')">充值审核 <span id="dBadge"></span></div>
+    <div class="tab" data-t="withdrawals" onclick="show('withdrawals')">提现审核 <span id="wBadge"></span></div>
+    <div class="tab" data-t="users" onclick="show('users')">用户调账</div>
+    <div class="tab" data-t="settings" onclick="show('settings')">设置</div>
+  </div>
+  <div id="view"></div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script>
+const API = ''
+let token = localStorage.getItem('px_token') || ''
+const $ = (s) => document.querySelector(s)
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 2000) }
+
+async function req(path, body, method) {
+  const r = await fetch(API + path, {
+    method: method || (body ? 'POST' : 'GET'),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || r.status)
+  return j
+}
+
+async function connect() {
+  const eth = window.okxwallet || window.ethereum
+  if (!eth) return toast('未检测到钱包, 请用 OKX 或 MetaMask 浏览器打开')
+  try { await eth.request({ method: 'eth_requestAccounts' }) } catch (e) {}
+  const provider = new ethers.BrowserProvider(eth)
+  const signer = await provider.getSigner()
+  const address = (await signer.getAddress()).toLowerCase()
+  const { message } = await req('/api/auth/nonce', { address })
+  const signature = await signer.signMessage(message)
+  const res = await req('/api/auth/login', { address, signature })
+  if (!res.admin) return toast('该钱包不是管理员')
+  token = res.token
+  localStorage.setItem('px_token', token)
+  boot()
+}
+
+async function boot() {
+  try {
+    const ov = await req('/api/admin/overview')
+    $('#loginBox').style.display = 'none'
+    $('#app').style.display = 'block'
+    $('#me').textContent = (JSON.parse(atob(token.split('.')[1])).address || '').slice(0, 10) + '…'
+    $('#dBadge').textContent = ov.pendingDeposits ? `(${ov.pendingDeposits})` : ''
+    $('#wBadge').textContent = ov.pendingWithdrawals ? `(${ov.pendingWithdrawals})` : ''
+    $('#statCards').innerHTML = [
+      ['注册用户', ov.users], ['积分总余额', ov.balanceSum.toLocaleString()],
+      ['累计下注额', ov.betVol.toLocaleString()], ['待审充值', ov.pendingDeposits], ['待提提现', ov.pendingWithdrawals],
+    ].map(([k, v]) => `<div class="card" style="flex:1;min-width:100px;padding:12px;margin:0"><div style="font-size:18px;font-weight:800" class="num">${v}</div><div style="font-size:11px;color:#9a93ad">${k}</div></div>`).join('')
+    window._ov = ov
+    show('markets')
+  } catch (e) { localStorage.removeItem('px_token'); toast(e.message) }
+}
+
+function show(t) {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x.dataset.t === t))
+  const ov = window._ov, v = $('#view')
+  if (t === 'markets') {
+    v.innerHTML = `
+      <div class="card">
+        <b>开新事件</b>
+        <label>标题</label><input id="f_title" placeholder="例: BTC 月底能突破 15万 USDT 吗?">
+        <label>判定规则</label><input id="f_rule" placeholder="例: 以币安12月31日收盘价为准">
+        <label>盘口背景介绍 (选填, 详情页展示)</label><textarea id="f_desc" rows="3" placeholder="事件背景、关键数据、市场看点…" style="resize:vertical"></textarea>
+        <div class="row">
+          <div style="flex:1"><label>分类</label><select id="f_cat"><option>加密</option><option>时政</option><option>体育</option><option>科技</option><option>财经</option><option>娱乐</option><option>游戏</option><option>社会</option><option>国际</option><option>AI</option></select></div>
+          <div style="flex:1"><label>图标</label><select id="f_icon"><option value="bolt">闪电</option><option value="landmark">时政</option><option value="ball">体育</option><option value="game">游戏</option><option value="film">娱乐</option></select></div>
+        </div>
+        <label>封面图URL (留空用分类默认图)</label><input id="f_img" placeholder="https://… 或 /images/cat_crypto.png">
+        <div class="row">
+          <div style="flex:1"><label>截止 (几天后)</label><input id="f_days" type="number" value="7"></div>
+          <div style="flex:1"><label>&nbsp;</label><button onclick="createMarket()">创建</button></div>
+        </div>
+      </div>
+      <div class="card"><b>市场列表</b>
+        <table style="margin-top:8px"><tr><th>#</th><th>标题</th><th>YES/NO池</th><th>状态</th><th>操作</th></tr>
+        ${ov.markets.map((m) => `<tr>
+          <td class="num">${m.id}${m.featured ? ' ⭐' : ''}</td>
+          <td>${m.title}<br><span style="color:#9a93ad;font-size:11px">${new Date(Number(m.end_time)).toLocaleString()} 截止</span></td>
+          <td class="num"><span class="yes">${m.pool_yes}</span> / <span class="no">${m.pool_no}</span></td>
+          <td>${m.status === 'live' ? '<span class="tag live">进行中</span>' : m.status === 'settled' ? `<span class="tag settled">已结算 ${m.result?.toUpperCase()}</span>` : '<span class="tag settled">已取消</span>'}</td>
+          <td>${m.status === 'live' ? `<div class="row">
+              <button class="green" style="padding:6px 10px;font-size:12px" onclick="settle(${m.id},'yes')">YES赢</button>
+              <button class="red" style="padding:6px 10px;font-size:12px" onclick="settle(${m.id},'no')">NO赢</button>
+              <button class="ghost" style="padding:6px 10px;font-size:12px" onclick="settle(${m.id},'cancel')">流局退款</button>
+            </div>` : ''}</td></tr>`).join('')}
+        </table></div>`
+  } else if (t === 'deposits') {
+    v.innerHTML = `<div class="card"><b>待审充值</b>
+      ${ov.deposits.length ? `<table style="margin-top:8px"><tr><th>用户</th><th>金额</th><th>交易哈希</th><th>操作</th></tr>
+      ${ov.deposits.map((d) => `<tr><td class="num">${d.address.slice(0, 8)}…</td><td class="num">${d.amount}</td>
+        <td class="num" style="word-break:break-all"><a style="color:#8b7cf0" href="https://bscscan.com/tx/${d.tx_hash}" target="_blank">${d.tx_hash.slice(0, 16)}…</a></td>
+        <td><div class="row"><button class="green" style="padding:6px 10px;font-size:12px" onclick="dep(${d.id},'approve')">通过</button>
+        <button class="red" style="padding:6px 10px;font-size:12px" onclick="dep(${d.id},'reject')">拒绝</button></div></td></tr>`).join('')}</table>`
+      : '<p style="color:#9a93ad;margin-top:8px">暂无待审核记录</p>'}</div>`
+  } else if (t === 'withdrawals') {
+    v.innerHTML = `<div class="card"><b>待审提现</b> <span style="color:#9a93ad;font-size:11px">(通过后请手动向该地址打 USDT)</span>
+      ${ov.withdrawals.length ? `<table style="margin-top:8px"><tr><th>用户</th><th>金额</th><th>提现地址</th><th>操作</th></tr>
+      ${ov.withdrawals.map((w) => `<tr><td class="num">${w.address.slice(0, 8)}…</td><td class="num">${w.amount}</td>
+        <td class="num" style="word-break:break-all"><a style="color:#8b7cf0" href="https://bscscan.com/address/${w.to_address}" target="_blank">${w.to_address.slice(0, 16)}…</a></td>
+        <td><div class="row"><button class="green" style="padding:6px 10px;font-size:12px" onclick="wd(${w.id},'approve')">已打款</button>
+        <button class="red" style="padding:6px 10px;font-size:12px" onclick="wd(${w.id},'reject')">驳回</button></div></td></tr>`).join('')}</table>`
+      : '<p style="color:#9a93ad;margin-top:8px">暂无待审核记录</p>'}</div>`
+  } else if (t === 'users') {
+    v.innerHTML = `<div class="card"><b>用户积分调整</b>
+      <label>用户钱包地址</label><input id="u_addr" placeholder="0x…">
+      <label>调整金额 (正数加 / 负数减)</label><input id="u_amt" type="number" placeholder="例: 1000 或 -500">
+      <label>备注</label><input id="u_note" placeholder="例: 活动奖励">
+      <div style="margin-top:10px"><button onclick="adjust()">执行调整</button></div></div>`
+  } else if (t === 'settings') {
+    const s = ov.settings || {}
+    v.innerHTML = `<div class="card"><b>参数设置</b>
+      <label>抽水比例 (0~0.2)</label><input id="s_rake" type="number" step="0.01" value="${s.rake ?? '0.03'}">
+      <label>充值收款地址 (BSC-USDT)</label><input id="s_dep" value="${s.deposit_address || ''}" placeholder="0x…">
+      <label>邀请返佣 · 充值比例 (0~0.2)</label><input id="s_rdep" type="number" step="0.01" value="${s.ref_deposit_pct ?? '0.05'}">
+      <label>邀请返佣 · 下注比例 (0~0.05)</label><input id="s_rbet" type="number" step="0.005" value="${s.ref_bet_pct ?? '0.01'}">
+      <label>提前卖出折价 (0~0.2)</label><input id="s_sell" type="number" step="0.01" value="${s.sell_margin ?? '0.05'}">
+      <label><input id="s_pmauto" type="checkbox" ${s.pm_auto === '1' ? 'checked' : ''} style="width:auto;margin-right:6px">每 6 小时自动从 Polymarket 导入最热 3 个市场</label>
+      <div style="margin-top:10px"><button onclick="saveSettings()">保存</button></div></div>
+    <div class="card" style="margin-top:14px"><b>Polymarket 市场导入</b> <span style="color:#9a93ad;font-size:11px">(抓取热门市场, 自动翻译标题与规则)</span>
+      <div style="margin-top:8px"><button onclick="loadPm()">拉取候选列表</button></div>
+      <div id="pm_list" style="margin-top:10px"></div></div>`
+  }
+}
+
+async function createMarket() {
+  try {
+    await req('/api/admin/market', {
+      title: $('#f_title').value, rule: $('#f_rule').value, cat: $('#f_cat').value,
+      icon: $('#f_icon').value, image: $('#f_img').value, description: $('#f_desc').value, end_time: Date.now() + Number($('#f_days').value) * 86400e3,
+    })
+    toast('已创建'); boot()
+  } catch (e) { toast(e.message) }
+}
+async function settle(id, r) {
+  if (!confirm(`确定结算为 ${r.toUpperCase()} ?`)) return
+  try { const j = await req(`/api/admin/market/${id}/settle`, { result: r }); toast(`已结算 ${j.settled ?? j.refunded ?? ''} 笔`); boot() }
+  catch (e) { toast(e.message) }
+}
+async function dep(id, a) {
+  try { await req(`/api/admin/deposit/${id}/${a}`, {}); toast('已处理'); boot() } catch (e) { toast(e.message) }
+}
+async function wd(id, a) {
+  if (a === 'approve' && !confirm('确认已手动打款 USDT?')) return
+  try { await req(`/api/admin/withdrawal/${id}/${a}`, {}); toast('已处理'); boot() } catch (e) { toast(e.message) }
+}
+async function adjust() {
+  try {
+    await req('/api/admin/user/adjust', { address: $('#u_addr').value, amount: Number($('#u_amt').value), note: $('#u_note').value })
+    toast('已调整'); $('#u_addr').value = ''; $('#u_amt').value = ''
+  } catch (e) { toast(e.message) }
+}
+async function saveSettings() {
+  try {
+    await req('/api/admin/settings', { key: 'rake', value: $('#s_rake').value })
+    await req('/api/admin/settings', { key: 'deposit_address', value: $('#s_dep').value })
+    await req('/api/admin/settings', { key: 'ref_deposit_pct', value: $('#s_rdep').value })
+    await req('/api/admin/settings', { key: 'ref_bet_pct', value: $('#s_rbet').value })
+    await req('/api/admin/settings', { key: 'sell_margin', value: $('#s_sell').value })
+    await req('/api/admin/settings', { key: 'pm_auto', value: $('#s_pmauto').checked ? '1' : '0' })
+    toast('已保存')
+  } catch (e) { toast(e.message) }
+}
+let pmCache = []
+async function loadPm() {
+  const box = $('#pm_list')
+  box.innerHTML = '<p style="color:#9a93ad;font-size:12px">拉取中…</p>'
+  try {
+    pmCache = await req('/api/admin/pm-list')
+    if (!pmCache.length) { box.innerHTML = '<p style="color:#9a93ad;font-size:12px">暂无候选</p>'; return }
+    box.innerHTML = pmCache.map((m, i) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:12px">
+      <input type="checkbox" data-i="${i}" style="width:auto;margin-top:2px">
+      <span><b>${m.title}</b><br><span style="color:#9a93ad;font-size:11px">24h量 ${Math.round(m.vol)} · 截止 ${new Date(m.end).toLocaleDateString('zh-CN')}</span></span>
+    </label>`).join('') + `<div style="margin-top:10px"><button class="green" onclick="importPm()">导入选中项</button></div>`
+  } catch (e) { box.innerHTML = `<p style="color:#f87171;font-size:12px">${e.message}</p>` }
+}
+async function importPm() {
+  const ids = [...document.querySelectorAll('#pm_list input[type=checkbox]:checked')].map((c) => pmCache[Number(c.dataset.i)].ext_id)
+  if (!ids.length) return toast('未选择任何市场')
+  try { const j = await req('/api/admin/pm-import', { ids }); toast(`已导入 ${j.saved} 个市场`) }
+  catch (e) { toast(e.message) }
+}
+
+if (token) boot()
+</script>
+</body>
+</html>
